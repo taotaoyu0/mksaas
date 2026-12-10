@@ -103,6 +103,19 @@ C:/Users/22727/orca/workspaces/mksaas/cli-test-worktree  8f3c561 [test/cli-workt
 `--no-parent` 不等于「从 main 切」。规则是：独立工作要么省略 `--base-branch` 用仓库默认基线，要么显式传默认基线；
 **不要**基于当前 feature 分支切，除非你明确要做 stacked 分支。
 
+`--base-branch` 可以传远端跟踪 ref。**实测**（本仓库）：
+
+```powershell
+orca worktree create --repo id:ffdfe015-ea64-427d-baec-3d41605327b8 `
+  --name base-ref-probe --branch chore/base-ref-probe --base-branch origin/main --no-parent --json
+# → baseRef: refs/remotes/origin/main, head: 8f3c561（不是本地 main 的 bcbb131）
+```
+
+可选的 ref 先用 `orca repo search-refs --repo id:<repoId> --query main --limit 10` 列出来（**实测**返回 `main` 与 `origin/main`）。
+
+**本仓库的具体陷阱**：本地 `main` = `bcbb131`，`origin/main` = `8f3c561`，本地多一个**推不上去**的提交（见 5.3 的 403）。
+从本地 `main` 切功能分支，那个提交会被一起带进 PR diff。功能分支一律 `--base-branch origin/main`。
+
 #### 2.3 给已存在的 worktree 补一个 agent
 
 ```powershell
@@ -110,6 +123,9 @@ orca agent launch --agent qwen-code --worktree name:pwd-reset --prompt "<需求�
 ```
 
 `--worktree` 省略时按当前目录所属 workspace 推断；`--focus` 只在人要看时加（**语法**）。
+
+多行长 prompt 不要用 cmd 传 `--prompt`（换行和引号会被截，和本机 `git commit -m` 同一个坑）。稳妥做法：
+先不带 prompt 起 agent，再把需求文案写进文件，用第 4 步的 `orchestration send --body-file` 发过去。
 
 #### 2.4 分支命名
 
@@ -202,31 +218,78 @@ orca screenshot --format png                   # 视口截图
 
 ### 5. 验证、提交、出 PR
 
-跑验证（在 worktree 里开终端，别用主工作树）：
+#### 5.1 跑验证（本仓库的真实口径）
 
 ```powershell
-orca terminal create --worktree name:pwd-reset --command "pnpm lint" --json
+orca terminal create --worktree name:pwd-reset --command "pnpm exec biome check src/foo.ts" --json
 orca terminal wait --terminal <handle> --for exit --timeout-ms 300000 --json
 orca terminal read --terminal <handle> --json
 ```
 
-本仓库现状：**实测** `package.json` 的 scripts 只有 `dev` / `build` / `lint` / `format`，没有 `test`，
-所以验收口径是 `pnpm lint`（`biome check --write .`）+ `pnpm build` + 围绕 auth/billing/AI 流的手工 QA（`AGENTS.md`）。
+本仓库没有测试 runner（**实测** `package.json` scripts 只有 `dev` / `build` / `lint` / `format`，依赖里也没有
+vitest / jest / playwright / @testing-library）。可用与不可用的门禁，都是今天实测出来的：
+
+| 命令 | 实测结论 |
+| --- | --- |
+| `pnpm exec biome check <改动文件>` | ✅ 可用。增量口径 |
+| `pnpm exec biome check .` | ✅ 可用，但基线是 `Checked 392 files / Found 79 errors`（主工作树 `393 / 80`，多的那条在生成文件 `next-env.d.ts` 里）。要求「不新增」，不是「清零」 |
+| `pnpm lint` | ⚠️ 它是 `biome check --write .`，会把那 79 处既有问题一起改掉，diff 直接爆成几百文件。**下发给 agent 的 prompt 里要明确禁止它** |
+| `pnpm build` | ❌ **本机恒红**，与改动无关。`.env` 里 `DATABASE_URL=""`（空引号串），构建在 `collect page data` 阶段就抛 `DATABASE_URL environment variable is not set`，命中 `/api/auth/[...all]`、`/[locale]/dashboard`、`/docs/[[...slug]]`、`/blog/[...slug]` |
+| `pnpm email` | ✅ 可用且值钱：`email dev --dir src/mail/templates --port 3333`，渲染邮件模板**不需要数据库**，是本地唯一能对 DB 无关改动出证据的入口 |
+
+`.env` 是 gitignore 的，**新建 worktree 里没有它**（**实测** `if exist .env` 在新 worktree 为假，主工作树为真）。
+需要跑东西就自己从主工作树复制一份过去——但注意上面那条：复制了也过不了 build，因为值是空的。
+清理 worktree 时记得这份副本会跟着未跟踪内容一起被 `--force` 删掉（见 6.1）。
+
 **实测**：`git version 2.56.1.windows.1`；Orca 不自带 git，全程用系统 Git。
 
-提交（cmd.exe 下长 `-m` 多段会被截断，这是本机已知坑，改用文件）：
+#### 5.2 提交
 
 ```powershell
-git add -A
-git commit -F .\commit-msg.txt
+git add <显式路径>              # 不要 git add -A：仓库根有未跟踪的 pnpm-workspace.yaml，会被一起吸进去
+git commit -F .\commit-msg.txt   # cmd.exe 下长 -m 多段会被截断，这是本机已知坑
+git log --oneline origin/main..HEAD   # 提交数必须等于这个功能自己的提交数
 ```
 
-出 PR——**本机没有 `gh`**（**实测** `'gh' 不是内部或外部命令`），也没有 `orca github`（**实测** `Unknown command: github`）。
-可行的两条路：
+最后那条是踩过才加的：基线选错（从本地 `main` 切）会让 PR 混进别人的提交（见 2.2）。
 
-1. `git push -u origin feat/password-reset`，取 GitHub 回显的 compare 链接，在人浏览器里开 PR；
-2. 在 Orca 界面里建 PR / 看 PR 状态。GitHub 联动确实存在，但在 app 侧——`orca status --json` 的 capabilities 里
-   有 `github.canonical-details.v1`、`github.markPRReadyForReview`、`agent-session.pr-events.v1` 等，**实测**可见。
+#### 5.3 出 PR
+
+先确认你**有没有写权限**——本仓库实测是**没有**：
+
+```powershell
+git push --dry-run origin main
+# remote: Permission to omegacc91/mksaas.git denied to taotaoyu0.
+# fatal: ... The requested URL returned error: 403
+```
+
+`origin` 是别人的上游（`omegacc91/mksaas`，public，`forks_count: 11`，历史里收的都是 fork-PR），
+本机 GitHub 身份是 `taotaoyu0`（`ssh -T git@github.com` → `Hi taotaoyu0!`）。所以走 fork：
+
+```powershell
+# 1) 建 fork：没有 gh CLI，只能 API。token 用 git credential fill 取，别回显
+curl.exe -s -X POST https://api.github.com/repos/omegacc91/mksaas/forks -H "Authorization: Bearer <token>"
+# 2) 挂 remote 并推分支（SSH 比 HTTPS 稳）
+git remote add fork git@github.com:taotaoyu0/mksaas.git
+git push -u fork feat/<功能>
+git ls-remote --heads fork          # 回读，证明推上去的是哪个 SHA
+```
+
+推送回执里 GitHub 直接给链接：`https://github.com/taotaoyu0/mksaas/pull/new/<分支>`；
+跨仓库 compare 用 `https://github.com/omegacc91/mksaas/compare/main...taotaoyu0:mksaas:<分支>?expand=1`。
+**PR 本体要在浏览器提交**（本机无 `gh`），或者用 API 提交——那会通知上游维护者，属于对外动作，先取得同意。
+
+PowerShell 喂 `git credential fill` 有坑：**实测** 数组管道和带 `` `n `` 的单串都报
+`refusing to work with credential missing protocol field`，只有走 cmd 的文件重定向才通：
+
+```powershell
+Set-Content -Path $req -Encoding Ascii -Value @('protocol=https','host=github.com','')
+$out = (cmd /c "git credential fill < ""$req"" 2>&1")   # password= 只用于内存，别打印
+```
+
+另一条实测：GitHub 联动确实存在，但在 app 侧——`orca status --json` 的 capabilities 里有
+`github.canonical-details.v1`、`github.markPRReadyForReview`、`agent-session.pr-events.v1`；
+CLI 侧**没有** `orca github` 命令组（**实测** `Unknown command: github`）。
 
 PR 建好后把号挂回 workspace，方便后续追溯（**语法**）：
 
@@ -250,12 +313,16 @@ orca worktree rm --worktree name:pwd-reset --delete-branch --json
 { "removed": true, "branchDeleted": true, "branchDeleteOutcome": "deleted" }
 ```
 
-#### 6.1 四条硬规则（`worktree rm --help` 实测）
+#### 6.1 五条硬规则（`worktree rm --help` + 本机两次真实删除实测）
 
 - `rm` **拒绝** `current`/`active`，必须给显式 selector；报错里会打印 `current` 当前解析到哪个 selector，照抄即可。
 - `--delete-branch` 是「安全删」：Orca 要先证明分支已并入基线（recorded base / `origin/HEAD` / `HEAD`）才删。
   只推到自己 upstream、或无法证明已合并的分支会被**保留**（`branchDeleteOutcome: preserved`）。
 - `--force` 丢弃未提交/未跟踪/未推送内容，且**不会**强制删分支。
+- **有未跟踪内容时 `rm` 直接失败**，不是警告：实测一个里面躺着复制进去的 `.env` 和 `.next` 的 worktree，
+  不带 `--force` 返回 `{"error":{"code":"runtime_error"}}`（`--json` 里不给原因），补 `--force` 才出
+  `{"removed":true,"branchDeleted":true,"branchDeleteOutcome":"deleted"}`。所以「删不掉」先想未跟踪文件，
+  别急着怀疑 Orca 坏了——也别忘了 `--force` 会把这些文件一起删掉，含密钥副本。
 - 旧版 host 的返回里没有 `branchDeleted` 字段——缺字段不等于分支已删，要 `git branch --list` 复核。
 
 收尾自查：`git worktree list` 只剩主工作树；`git branch --list 'feat/*'` 无残留。
