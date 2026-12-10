@@ -112,6 +112,7 @@ export const createWheatStrawCheckoutAction = userActionClient
           orderNumber,
           userId: currentUser.id,
           userName: currentUser.name,
+          locale,
           scene: 'physical_product',
           type: 'wheat_straw_painting',
         },

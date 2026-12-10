@@ -10,6 +10,7 @@ import { CREDIT_TRANSACTION_TYPE } from '@/credits/types';
 import { getDb } from '@/db';
 import { payment, user, wheatStrawOrder } from '@/db/schema';
 import type { Payment } from '@/db/types';
+import { routing } from '@/i18n/routing';
 import {
   PAYMENT_RECORD_RETRY_ATTEMPTS,
   PAYMENT_RECORD_RETRY_DELAY,
@@ -20,6 +21,7 @@ import { sendEmail } from '@/mail';
 import { sendNotification } from '@/notification/notification';
 import { Routes } from '@/routes';
 import { desc, eq } from 'drizzle-orm';
+import type { Locale } from 'next-intl';
 import { Stripe } from 'stripe';
 import {
   type CheckoutResult,
@@ -790,11 +792,7 @@ export class StripeProvider implements PaymentProvider {
 
         if (isPhysicalProduct) {
           // Process physical product purchase (e.g., wheat straw painting)
-          await this.processPhysicalProductPurchase(
-            invoice,
-            paymentRecord,
-            metadata
-          );
+          await this.processPhysicalProductPurchase(invoice, paymentRecord, metadata);
         } else if (isCreditPurchase) {
           // Process credit purchase
           await this.processCreditPurchase(invoice, paymentRecord, metadata);
@@ -874,7 +872,7 @@ export class StripeProvider implements PaymentProvider {
 
     try {
       const db = await getDb();
-
+      
       // Update wheat straw order status to 'paid'
       await db
         .update(wheatStrawOrder)
@@ -891,7 +889,12 @@ export class StripeProvider implements PaymentProvider {
       // The order is already paid: a mail failure must neither roll that
       // back nor make Stripe retry the webhook
       try {
-        await this.sendOrderConfirmationEmail(orderId, paymentRecord.userId);
+        const locale = (metadata.locale ?? routing.defaultLocale) as Locale;
+        await this.sendOrderConfirmationEmail(
+          orderId,
+          paymentRecord.userId,
+          locale
+        );
       } catch (emailError) {
         console.error('Failed to send order confirmation email:', emailError);
       }
@@ -907,10 +910,12 @@ export class StripeProvider implements PaymentProvider {
    * Send the wheat straw order confirmation email
    * @param orderId Wheat straw order id
    * @param userId Id of the user who placed the order
+   * @param locale Locale the email is rendered in
    */
   private async sendOrderConfirmationEmail(
     orderId: string,
-    userId: string
+    userId: string,
+    locale: Locale
   ): Promise<void> {
     const db = await getDb();
 
@@ -949,8 +954,9 @@ export class StripeProvider implements PaymentProvider {
         imageUrl: order.generatedImageUrl,
         totalPrice: order.totalPrice,
         currency: order.currency,
-        orderUrl: getUrlWithLocale(`${Routes.Orders}/${order.id}`),
+        orderUrl: getUrlWithLocale(`${Routes.Orders}/${order.id}`, locale),
       },
+      locale,
     });
 
     if (!sent) {
@@ -1245,8 +1251,8 @@ export class StripeProvider implements PaymentProvider {
     const scene = isPhysicalProduct
       ? PaymentScenes.PHYSICAL_PRODUCT
       : isCreditPurchase
-        ? PaymentScenes.CREDIT
-        : PaymentScenes.LIFETIME;
+      ? PaymentScenes.CREDIT
+      : PaymentScenes.LIFETIME;
 
     // Create one-time payment record with proper status and paid=false
     const db = await getDb();
