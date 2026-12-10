@@ -192,14 +192,29 @@ orca file open-changed --mode diff              # 一次把所有改动文件开
 **截图说的「在行上写批注，批量回传给 agent」——拆成两半**：
 
 - 行上批注：Orca 界面 diff 视图里的人工操作，**CLI 没有对应命令**（本机命令组清单里没有 review-comment 一类）。
-- 批量回传：把批注汇总写进文件，再用邮件式接口发给那个 agent（**语法**）。Windows 上 `orchestration send`/`reply`
+- 批量回传：把批注汇总写进文件，再用邮件式接口发给那个 agent。Windows 上 `orchestration send`/`reply`
   必须走 `orca.exe`——**实测**本机 `where orca` 的第一命中是 `resources\bin\orca.cmd`，而 Orca 自带的这个包装脚本
-  会拒绝转发这两个子命令（cmd.exe 传不好多行正文），所以下面的命令请用 exe 全路径跑：
+  会拒绝转发这两个子命令（cmd.exe 传不好多行正文）。
+
+**shell 写法差异（粘错就报 ParserError，实测踩过）**：PowerShell 里以引号路径开头执行必须加调用运算符 `&`，
+否则报 `表达式或语句中包含意外的标记` / `ParserError: UnexpectedToken`；cmd.exe 允许裸引号路径开头。
 
 ```powershell
-orca orchestration send --to orca_session_id:<id> --type question `
+# PowerShell：&  + 单引号路径，或直接用 Orca 导出的环境变量
+& 'C:\Users\22727\AppData\Local\Programs\orca\resources\bin\orca.exe' `
+  orchestration send --to orca_session_id:<id> --type question `
   --subject "pwd-reset 第2轮批注" --body-file .\review-notes.md --json
+
+& $env:ORCA_CLI_COMMAND agent installed --json          # 同一可执行文件的简写
 ```
+
+```bat
+:: cmd.exe：裸引号路径可以直接跑
+"C:\Users\22727\AppData\Local\Programs\orca\resources\bin\orca.exe" --version   :: 实测 1.4.302
+```
+
+上面两段实测通过。文档其余块写的是裸 `orca`，那是 cmd 写法；**在 PowerShell 里裸 `orca` 会命中 `orca.cmd`，
+`worktree` / `agent` 一类正常，但 `orchestration send` 与 `reply` 会被拒**。
 
 `--body-file` 从文件读正文，绕开 shell 引号与换行截断——多行正文不要塞 `--body`。
 
