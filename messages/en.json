@@ -811,6 +811,15 @@
       "email": "Email: {email}",
       "message": "Message: {message}",
       "subject": "Contact Message from Website"
+    },
+    "wheatStrawOrderConfirmation": {
+      "title": "Hi, {name}.",
+      "body": "Thank you for your order {orderNumber}. We have received your payment.",
+      "totalAmount": "Total amount",
+      "productionNotice": "Your wheat straw painting is handcrafted after the order is placed. We will notify you as soon as it ships.",
+      "viewOrder": "View order",
+      "thankYou": "Thank you for supporting traditional craftsmanship.",
+      "subject": "Your wheat straw painting order is confirmed"
     }
   },
   "HomePage": {

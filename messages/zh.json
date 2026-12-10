@@ -811,6 +811,15 @@
       "email": "邮箱: {email}",
       "message": "消息: {message}",
       "subject": "来自网站的联系消息"
+    },
+    "wheatStrawOrderConfirmation": {
+      "title": "你好，{name}。",
+      "body": "感谢您的订单 {orderNumber}，我们已收到您的付款。",
+      "totalAmount": "订单总额",
+      "productionNotice": "您的麦秆画将在下单后手工制作，发货时我们会第一时间通知您。",
+      "viewOrder": "查看订单",
+      "thankYou": "感谢您对传统手工艺的支持。",
+      "subject": "您的麦秆画订单已确认"
     }
   },
   "HomePage": {

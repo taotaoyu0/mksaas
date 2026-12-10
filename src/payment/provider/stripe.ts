@@ -15,7 +15,10 @@ import {
   PAYMENT_RECORD_RETRY_DELAY,
 } from '@/lib/constants';
 import { findPlanByPlanId, findPriceInPlan } from '@/lib/price-plan';
+import { getUrlWithLocale } from '@/lib/urls/urls';
+import { sendEmail } from '@/mail';
 import { sendNotification } from '@/notification/notification';
+import { Routes } from '@/routes';
 import { desc, eq } from 'drizzle-orm';
 import { Stripe } from 'stripe';
 import {
@@ -787,7 +790,11 @@ export class StripeProvider implements PaymentProvider {
 
         if (isPhysicalProduct) {
           // Process physical product purchase (e.g., wheat straw painting)
-          await this.processPhysicalProductPurchase(invoice, paymentRecord, metadata);
+          await this.processPhysicalProductPurchase(
+            invoice,
+            paymentRecord,
+            metadata
+          );
         } else if (isCreditPurchase) {
           // Process credit purchase
           await this.processCreditPurchase(invoice, paymentRecord, metadata);
@@ -867,7 +874,7 @@ export class StripeProvider implements PaymentProvider {
 
     try {
       const db = await getDb();
-      
+
       // Update wheat straw order status to 'paid'
       await db
         .update(wheatStrawOrder)
@@ -881,15 +888,77 @@ export class StripeProvider implements PaymentProvider {
 
       console.log('Updated wheat straw order status to paid:', orderId);
 
-      // TODO: Send order confirmation email
-      // This will be implemented in the email templates step
-
+      // The order is already paid: a mail failure must neither roll that
+      // back nor make Stripe retry the webhook
+      try {
+        await this.sendOrderConfirmationEmail(orderId, paymentRecord.userId);
+      } catch (emailError) {
+        console.error('Failed to send order confirmation email:', emailError);
+      }
     } catch (error) {
       console.error('Error processing physical product purchase:', error);
       throw error;
     }
 
     console.log('<< Process physical product purchase success');
+  }
+
+  /**
+   * Send the wheat straw order confirmation email
+   * @param orderId Wheat straw order id
+   * @param userId Id of the user who placed the order
+   */
+  private async sendOrderConfirmationEmail(
+    orderId: string,
+    userId: string
+  ): Promise<void> {
+    const db = await getDb();
+
+    const [order] = await db
+      .select()
+      .from(wheatStrawOrder)
+      .where(eq(wheatStrawOrder.id, orderId));
+
+    if (!order) {
+      console.error(
+        'Order confirmation email skipped, order not found:',
+        orderId
+      );
+      return;
+    }
+
+    const [customer] = await db
+      .select({ email: user.email, name: user.name })
+      .from(user)
+      .where(eq(user.id, userId));
+
+    if (!customer) {
+      console.error(
+        'Order confirmation email skipped, user not found:',
+        userId
+      );
+      return;
+    }
+
+    const sent = await sendEmail({
+      to: customer.email,
+      template: 'wheatStrawOrderConfirmation',
+      context: {
+        orderNumber: order.orderNumber,
+        customerName: customer.name,
+        imageUrl: order.generatedImageUrl,
+        totalPrice: order.totalPrice,
+        currency: order.currency,
+        orderUrl: getUrlWithLocale(`${Routes.Orders}/${order.id}`),
+      },
+    });
+
+    if (!sent) {
+      console.error(
+        'Order confirmation email was not sent:',
+        order.orderNumber
+      );
+    }
   }
 
   /**
@@ -1176,8 +1245,8 @@ export class StripeProvider implements PaymentProvider {
     const scene = isPhysicalProduct
       ? PaymentScenes.PHYSICAL_PRODUCT
       : isCreditPurchase
-      ? PaymentScenes.CREDIT
-      : PaymentScenes.LIFETIME;
+        ? PaymentScenes.CREDIT
+        : PaymentScenes.LIFETIME;
 
     // Create one-time payment record with proper status and paid=false
     const db = await getDb();
