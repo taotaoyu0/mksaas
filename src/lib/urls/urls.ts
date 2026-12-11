@@ -1,9 +1,38 @@
 import { routing } from '@/i18n/routing';
 import type { Locale } from 'next-intl';
 
-const baseUrl =
-  process.env.NEXT_PUBLIC_BASE_URL ??
-  `http://localhost:${process.env.PORT ?? 3000}`;
+/**
+ * Resolve the application base URL
+ *
+ * 优先级：
+ * 1. NEXT_PUBLIC_BASE_URL（显式配置，本地与自托管都用它）
+ * 2. VERCEL_PROJECT_PRODUCTION_URL（Vercel 生产域名）
+ * 3. VERCEL_URL（Vercel 预览部署域名）
+ * 4. localhost + PORT（兜底）
+ *
+ * 这样即使 Vercel 上忘了配 NEXT_PUBLIC_BASE_URL，
+ * 登录回调、sitemap、邮件链接也不会指向 localhost
+ */
+function resolveBaseUrl(): string {
+  const explicit = process.env.NEXT_PUBLIC_BASE_URL?.trim();
+  if (explicit) {
+    return explicit.replace(/\/+$/, '');
+  }
+
+  const vercelProduction = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProduction) {
+    return `https://${vercelProduction}`;
+  }
+
+  const vercelDeployment = process.env.VERCEL_URL?.trim();
+  if (vercelDeployment) {
+    return `https://${vercelDeployment}`;
+  }
+
+  return `http://localhost:${process.env.PORT ?? 3000}`;
+}
+
+const baseUrl = resolveBaseUrl();
 
 /**
  * Get the base URL of the application
