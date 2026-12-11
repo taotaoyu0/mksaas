@@ -811,6 +811,15 @@
       "email": "Email: {email}",
       "message": "Message: {message}",
       "subject": "Contact Message from Website"
+    },
+    "wheatStrawOrderConfirmation": {
+      "title": "Thank you for your order, {name}!",
+      "body": "We have received your order {orderNumber} and started preparing it.",
+      "totalAmount": "Order total",
+      "productionNotice": "Each wheat straw painting is handmade to order. It usually takes 5-7 days to produce before shipping.",
+      "viewOrder": "View your order",
+      "thankYou": "Thanks for supporting handmade art.",
+      "subject": "Your wheat straw painting order is confirmed"
     }
   },
   "HomePage": {

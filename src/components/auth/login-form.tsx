@@ -33,11 +33,16 @@ import { SocialLoginButton } from './social-login-button';
 export interface LoginFormProps {
   className?: string;
   callbackUrl?: string;
+  configuredProviders?: {
+    github: boolean;
+    google: boolean;
+  };
 }
 
 export const LoginForm = ({
   className,
   callbackUrl: propCallbackUrl,
+  configuredProviders,
 }: LoginFormProps) => {
   const t = useTranslations('AuthPage.login');
   const searchParams = useSearchParams();
@@ -276,6 +281,7 @@ export const LoginForm = ({
         <SocialLoginButton
           callbackUrl={callbackUrl}
           showDivider={credentialLoginEnabled}
+          configuredProviders={configuredProviders}
         />
       </div>
     </AuthCard>

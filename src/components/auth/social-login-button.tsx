@@ -16,6 +16,14 @@ import { useState } from 'react';
 interface SocialLoginButtonProps {
   callbackUrl?: string;
   showDivider?: boolean;
+  /**
+   * 由服务端传入：哪些 provider 真的配置了 client id / secret。
+   * 未配置的 provider 不渲染按钮，避免用户点了才报错。
+   */
+  configuredProviders?: {
+    github: boolean;
+    google: boolean;
+  };
 }
 
 /**
@@ -24,11 +32,16 @@ interface SocialLoginButtonProps {
 export const SocialLoginButton = ({
   callbackUrl: propCallbackUrl,
   showDivider = true,
+  configuredProviders,
 }: SocialLoginButtonProps) => {
-  if (
-    !websiteConfig.auth.enableGoogleLogin &&
-    !websiteConfig.auth.enableGithubLogin
-  ) {
+  const enableGoogle =
+    websiteConfig.auth.enableGoogleLogin &&
+    (configuredProviders?.google ?? true);
+  const enableGithub =
+    websiteConfig.auth.enableGithubLogin &&
+    (configuredProviders?.github ?? true);
+
+  if (!enableGoogle && !enableGithub) {
     return null;
   }
 
@@ -40,7 +53,6 @@ export const SocialLoginButton = ({
   const defaultCallbackUrl = getUrlWithLocale(DEFAULT_LOGIN_REDIRECT, locale);
   const callbackUrl = propCallbackUrl || paramCallbackUrl || defaultCallbackUrl;
   const [isLoading, setIsLoading] = useState<'google' | 'github' | null>(null);
-  console.log('social login button, callbackUrl', callbackUrl);
 
   const onClick = async (provider: 'google' | 'github') => {
     await authClient.signIn.social(
@@ -93,7 +105,7 @@ export const SocialLoginButton = ({
   return (
     <div className="w-full flex flex-col gap-4">
       {showDivider && <DividerWithText text={t('or')} />}
-      {websiteConfig.auth.enableGoogleLogin && (
+      {enableGoogle && (
         <Button
           size="lg"
           className="w-full cursor-pointer"
@@ -109,7 +121,7 @@ export const SocialLoginButton = ({
           <span>{t('signInWithGoogle')}</span>
         </Button>
       )}
-      {websiteConfig.auth.enableGithubLogin && (
+      {enableGithub && (
         <Button
           size="lg"
           className="w-full cursor-pointer"

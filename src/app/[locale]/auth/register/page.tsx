@@ -1,4 +1,5 @@
 import { RegisterForm } from '@/components/auth/register-form';
+import { getConfiguredSocialProviders } from '@/lib/auth-providers';
 import { LocaleLink } from '@/i18n/navigation';
 import { constructMetadata } from '@/lib/metadata';
 import { Routes } from '@/routes';
@@ -25,10 +26,11 @@ export async function generateMetadata({
 
 export default async function RegisterPage() {
   const t = await getTranslations('AuthPage.common');
+  const configuredProviders = getConfiguredSocialProviders();
 
   return (
     <div className="flex flex-col gap-4">
-      <RegisterForm />
+      <RegisterForm configuredProviders={configuredProviders} />
       <div className="text-balance text-center text-xs text-muted-foreground">
         {t('byClickingContinue')}
         <LocaleLink

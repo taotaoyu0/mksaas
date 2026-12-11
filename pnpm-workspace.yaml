@@ -1,0 +1,9 @@
+allowBuilds:
+  '@biomejs/biome': false
+  '@swc/core': false
+  core-js: false
+  # Cloudflare 部署链路依赖以下三个包的原生/二进制后置脚本：
+  # esbuild（opennext 打包）、workerd（wrangler 本地运行时）、sharp（图片优化）
+  esbuild: true
+  sharp: true
+  workerd: true

@@ -10,11 +10,14 @@ import { CREDIT_TRANSACTION_TYPE } from '@/credits/types';
 import { getDb } from '@/db';
 import { payment, user, wheatStrawOrder } from '@/db/schema';
 import type { Payment } from '@/db/types';
+import { routing } from '@/i18n/routing';
 import {
   PAYMENT_RECORD_RETRY_ATTEMPTS,
   PAYMENT_RECORD_RETRY_DELAY,
 } from '@/lib/constants';
 import { findPlanByPlanId, findPriceInPlan } from '@/lib/price-plan';
+import { getBaseUrl } from '@/lib/urls/urls';
+import { sendEmail } from '@/mail';
 import { sendNotification } from '@/notification/notification';
 import { desc, eq } from 'drizzle-orm';
 import { Stripe } from 'stripe';
@@ -881,8 +884,52 @@ export class StripeProvider implements PaymentProvider {
 
       console.log('Updated wheat straw order status to paid:', orderId);
 
-      // TODO: Send order confirmation email
-      // This will be implemented in the email templates step
+      // 发送订单确认邮件
+      // 邮件服务未配置（无 RESEND_API_KEY）时静默跳过；
+      // 发送失败只记日志，不能让已完成的支付因为邮件问题而报错
+      if (process.env.RESEND_API_KEY) {
+        try {
+          const [order] = await db
+            .select()
+            .from(wheatStrawOrder)
+            .where(eq(wheatStrawOrder.id, orderId))
+            .limit(1);
+
+          if (order) {
+            const [buyer] = await db
+              .select({ email: user.email, name: user.name })
+              .from(user)
+              .where(eq(user.id, order.userId))
+              .limit(1);
+
+            if (buyer?.email) {
+              await sendEmail({
+                to: buyer.email,
+                template: 'wheatStrawOrderConfirmation',
+                locale: routing.defaultLocale,
+                context: {
+                  orderNumber: order.orderNumber,
+                  customerName: order.recipientName || buyer.name || '',
+                  imageUrl: order.generatedImageUrl,
+                  totalPrice: order.totalPrice,
+                  currency: order.currency,
+                  orderUrl: `${getBaseUrl()}/orders/${order.id}`,
+                },
+              });
+
+              console.log(
+                'Sent wheat straw order confirmation email:',
+                order.orderNumber
+              );
+            }
+          }
+        } catch (emailError) {
+          console.error(
+            'Failed to send wheat straw order confirmation email:',
+            emailError
+          );
+        }
+      }
 
     } catch (error) {
       console.error('Error processing physical product purchase:', error);

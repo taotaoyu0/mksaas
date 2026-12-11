@@ -811,6 +811,15 @@
       "email": "邮箱: {email}",
       "message": "消息: {message}",
       "subject": "来自网站的联系消息"
+    },
+    "wheatStrawOrderConfirmation": {
+      "title": "感谢您的订单，{name}！",
+      "body": "我们已收到订单 {orderNumber}，正在为您安排制作。",
+      "totalAmount": "订单金额",
+      "productionNotice": "麦秆画为按单手工制作，通常需要 5-7 天制作完成后发货。",
+      "viewOrder": "查看订单",
+      "thankYou": "感谢您支持手作艺术。",
+      "subject": "您的麦秆画订单已确认"
     }
   },
   "HomePage": {

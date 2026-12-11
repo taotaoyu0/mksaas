@@ -30,10 +30,15 @@ import { SocialLoginButton } from './social-login-button';
 
 interface RegisterFormProps {
   callbackUrl?: string;
+  configuredProviders?: {
+    github: boolean;
+    google: boolean;
+  };
 }
 
 export const RegisterForm = ({
   callbackUrl: propCallbackUrl,
+  configuredProviders,
 }: RegisterFormProps) => {
   const t = useTranslations('AuthPage.register');
   const searchParams = useSearchParams();
@@ -295,6 +300,7 @@ export const RegisterForm = ({
         <SocialLoginButton
           callbackUrl={callbackUrl}
           showDivider={credentialLoginEnabled}
+          configuredProviders={configuredProviders}
         />
       </div>
     </AuthCard>

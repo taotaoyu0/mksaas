@@ -11,6 +11,12 @@ const nextConfig: NextConfig = {
 
   /* config options here */
   devIndicators: false,
+
+  // 显式指定 Turbopack 的 workspace root
+  // 上层目录若存在其他 lockfile，Next 会推断错误并告警
+  turbopack: {
+    root: process.cwd(),
+  },
   
   // Fix TLS issues with Google Fonts
   experimental: {
@@ -18,9 +24,12 @@ const nextConfig: NextConfig = {
   },
 
   // https://nextjs.org/docs/architecture/nextjs-compiler#remove-console
-  // Remove all console.* calls in production only
+  // 生产构建移除 console.*，但保留 error / warn 便于线上排障
   compiler: {
-    // removeConsole: process.env.NODE_ENV === 'production',
+    removeConsole:
+      process.env.NODE_ENV === 'production'
+        ? { exclude: ['error', 'warn'] }
+        : false,
   },
 
   // https://github.com/vercel/next.js/discussions/50177#discussioncomment-6006702

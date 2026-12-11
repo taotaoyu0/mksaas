@@ -29,7 +29,6 @@ const intlMiddleware = createMiddleware(routing);
  */
 export default async function middleware(req: NextRequest) {
   const { nextUrl } = req;
-  console.log('>> middleware start, pathname', nextUrl.pathname);
 
   // Handle internal docs link redirection for internationalization
   // Check if this is a docs page without locale prefix
@@ -86,9 +85,12 @@ export default async function middleware(req: NextRequest) {
     }
   }
 
-  const isProtectedRoute = protectedRoutes.some((route) =>
-    new RegExp(`^${route}$`).test(pathnameWithoutLocale)
-  );
+  // Match the route itself and all of its sub-paths,
+  // so pages like /orders/[orderId] are protected too
+  const matchesRoute = (route: string) =>
+    new RegExp(`^${route}(/.*)?$`).test(pathnameWithoutLocale);
+
+  const isProtectedRoute = protectedRoutes.some(matchesRoute);
   // console.log('middleware, isProtectedRoute', isProtectedRoute);
 
   // If the route is a protected route, redirect to login if user is not logged in
@@ -108,7 +110,6 @@ export default async function middleware(req: NextRequest) {
   }
 
   // Apply intlMiddleware for all routes
-  console.log('<< middleware end, applying intlMiddleware');
   return intlMiddleware(req);
 }
 
@@ -121,7 +122,7 @@ function getPathnameWithoutLocale(pathname: string, locales: string[]): string {
 }
 
 /**
- * Next.js internationalized routing
+ * Next.js middleware
  * specify the routes the middleware applies to
  *
  * https://next-intl.dev/docs/routing#base-path
