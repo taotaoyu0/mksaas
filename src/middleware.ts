@@ -1,4 +1,4 @@
-import { betterFetch } from '@better-fetch/fetch';
+import { getSessionCookie } from 'better-auth/cookies';
 import createMiddleware from 'next-intl/middleware';
 import { type NextRequest, NextResponse } from 'next/server';
 import {
@@ -7,8 +7,6 @@ import {
   LOCALE_COOKIE_NAME,
   routing,
 } from './i18n/routing';
-import type { Session } from './lib/auth-types';
-import { getBaseUrl } from './lib/urls/urls';
 import {
   DEFAULT_LOGIN_REDIRECT,
   protectedRoutes,
@@ -24,8 +22,12 @@ const intlMiddleware = createMiddleware(routing);
  * 2. Better Auth middleware
  * https://www.better-auth.com/docs/integrations/next#middleware
  *
- * In Next.js middleware, it's recommended to only check for the existence of a session cookie
- * to handle redirection. To avoid blocking requests by making API or database calls.
+ * 在 Edge middleware 中只通过会话 Cookie 是否存在做轻量拦截，
+ * 不在 middleware 里 fetch 自身接口或访问数据库/鉴权 SDK。
+ * 真正的会话校验放在服务端布局（getSession）里完成。
+ *
+ * getSessionCookie 会自动兼容生产环境的 `__Secure-` 前缀，
+ * 不能手写固定的 Cookie 名，否则 https 部署下会误判为未登录。
  */
 export default async function middleware(req: NextRequest) {
   const { nextUrl } = req;
@@ -44,27 +46,12 @@ export default async function middleware(req: NextRequest) {
       LOCALES.includes(preferredLocale)
     ) {
       const localizedPath = `/${preferredLocale}${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
-      console.log(
-        '<< middleware end, redirecting docs link to preferred locale:',
-        localizedPath
-      );
       return NextResponse.redirect(new URL(localizedPath, nextUrl));
     }
   }
 
-  // do not use getSession() here, it will cause error related to edge runtime
-  // const session = await getSession();
-  const { data: session } = await betterFetch<Session>(
-    '/api/auth/get-session',
-    {
-      baseURL: getBaseUrl(),
-      headers: {
-        cookie: req.headers.get('cookie') || '', // Forward the cookies from the request
-      },
-    }
-  );
-  const isLoggedIn = !!session;
-  // console.log('middleware, isLoggedIn', isLoggedIn);
+  // 只读取会话 Cookie 是否存在，避免在 Edge Runtime 中自连 API
+  const isLoggedIn = !!getSessionCookie(req);
 
   // Get the pathname of the request (e.g. /zh/dashboard to /dashboard)
   const pathnameWithoutLocale = getPathnameWithoutLocale(
@@ -72,15 +59,12 @@ export default async function middleware(req: NextRequest) {
     LOCALES
   );
 
-  // If the route can not be accessed by logged in users, redirect if the user is logged in
+  // 已登录用户禁止访问登录/注册页
   if (isLoggedIn) {
     const isNotAllowedRoute = routesNotAllowedByLoggedInUsers.some((route) =>
       new RegExp(`^${route}$`).test(pathnameWithoutLocale)
     );
     if (isNotAllowedRoute) {
-      console.log(
-        '<< middleware end, not allowed route, already logged in, redirecting to dashboard'
-      );
       return NextResponse.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
     }
   }
@@ -91,19 +75,14 @@ export default async function middleware(req: NextRequest) {
     new RegExp(`^${route}(/.*)?$`).test(pathnameWithoutLocale);
 
   const isProtectedRoute = protectedRoutes.some(matchesRoute);
-  // console.log('middleware, isProtectedRoute', isProtectedRoute);
 
-  // If the route is a protected route, redirect to login if user is not logged in
+  // 未登录访问受保护路由时跳登录页；布局层还会再用 getSession 做真实校验
   if (!isLoggedIn && isProtectedRoute) {
     let callbackUrl = nextUrl.pathname;
     if (nextUrl.search) {
       callbackUrl += nextUrl.search;
     }
     const encodedCallbackUrl = encodeURIComponent(callbackUrl);
-    console.log(
-      '<< middleware end, not logged in, redirecting to login, callbackUrl',
-      callbackUrl
-    );
     return NextResponse.redirect(
       new URL(`/auth/login?callbackUrl=${encodedCallbackUrl}`, nextUrl)
     );
