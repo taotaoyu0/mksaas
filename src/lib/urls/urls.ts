@@ -2,17 +2,21 @@ import { routing } from '@/i18n/routing';
 import type { Locale } from 'next-intl';
 
 /**
- * Resolve the application base URL
+ * 项目在 Vercel 上的正式生产域名（canonical URL）。
+ *
+ * 用作最后兜底：当 Vercel 构建/运行时未能注入 NEXT_PUBLIC_BASE_URL、
+ * VERCEL_PROJECT_PRODUCTION_URL、VERCEL_URL 时，metadata / canonical /
+ * sitemap / 邮件链接仍然指向正式域名，而不是 localhost。
  *
  * 优先级：
- * 1. NEXT_PUBLIC_BASE_URL（显式配置，本地与自托管都用它）
+ * 1. NEXT_PUBLIC_BASE_URL（显式配置，最高优先级，可在 Vercel 面板覆盖）
  * 2. VERCEL_PROJECT_PRODUCTION_URL（Vercel 生产域名）
  * 3. VERCEL_URL（Vercel 预览部署域名）
- * 4. localhost + PORT（兜底）
- *
- * 这样即使 Vercel 上忘了配 NEXT_PUBLIC_BASE_URL，
- * 登录回调、sitemap、邮件链接也不会指向 localhost
+ * 4. PRODUCTION_URL（Vercel 环境下的固定生产域名兜底）
+ * 5. localhost + PORT（仅本地开发）
  */
+const PRODUCTION_URL = 'https://mksaas-gules.vercel.app';
+
 function resolveBaseUrl(): string {
   const explicit = process.env.NEXT_PUBLIC_BASE_URL?.trim();
   if (explicit) {
@@ -27,6 +31,12 @@ function resolveBaseUrl(): string {
   const vercelDeployment = process.env.VERCEL_URL?.trim();
   if (vercelDeployment) {
     return `https://${vercelDeployment}`;
+  }
+
+  // 在 Vercel 上运行但没有解析到任何 URL 环境变量时，使用固定的生产域名，
+  // 避免 canonical / og:image / sitemap 落到 localhost。
+  if (process.env.VERCEL === '1') {
+    return PRODUCTION_URL;
   }
 
   return `http://localhost:${process.env.PORT ?? 3000}`;
